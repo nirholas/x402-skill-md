@@ -1,7 +1,7 @@
 {
   "name": "x402-skill-md",
   "version": "0.1.0",
-  "description": "The skill.md toolkit: generate and validate agent-discoverable skill files (the agentres.dev pattern) from OpenAPI specs",
+  "description": "Generate a skill.md from an OpenAPI document and validate any skill.md against 23 rules. Library, CLI and an x402-paid Express service (USDC on Base or Solana).",
   "type": "module",
   "license": "Apache-2.0",
   "author": "nirholas <nichxbt@gmail.com>",
@@ -10,6 +10,9 @@
     "url": "https://github.com/nirholas/x402-skill-md"
   },
   "homepage": "https://nirholas.github.io/x402-skill-md/",
+  "bugs": {
+    "url": "https://github.com/nirholas/x402-skill-md/issues"
+  },
   "keywords": [
     "x402",
     "micropayments",
