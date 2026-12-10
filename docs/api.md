@@ -89,6 +89,10 @@ Every guess produces an entry in `warnings`. The generator never invents a price
 | 400 | `GENERATE_FAILED` | conversion threw; `message` says why |
 | 402 | — | payment required or rejected |
 
+The three 400s are raised before the payment is verified or settled: a request that carries an
+`X-PAYMENT` header but cannot be served is refused and nothing is charged. (An unpaid request
+still gets the 402 first, whatever it contains.)
+
 ---
 
 ## `POST /validate`
@@ -180,6 +184,9 @@ is the artifact. Only an unparseable *request* is a 4xx.
 | 400 | `BAD_REQUEST` | empty body, or neither markdown nor `{ skillMd }` |
 | 400 | `VALIDATE_FAILED` | the file could not be parsed at all |
 | 402 | — | payment required or rejected |
+
+The 400s are raised before the payment is verified or settled, so a request that cannot be
+served is never charged.
 
 ---
 

@@ -39,6 +39,19 @@ export const DEFAULT_SOLANA_PAY_TO = "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3Ww
  */
 const DEFAULT_SOLANA_FEE_PAYER = "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4";
 
+/** A request the route can already tell it will refuse, found before any money moves. */
+export interface RoutePrecheckProblem {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Offline validation for a paid route. Return a problem to answer it as-is
+ * (nothing is verified or settled), or null to let the payment go ahead. It may
+ * stash its parsed result in `res.locals` for the handler to reuse.
+ */
+export type RoutePrecheck = (req: Request, res: Response) => RoutePrecheckProblem | null;
+
 export interface PaywallOptions {
   /** Human name of this service, used in the 402 `description`. */
   service: string;
@@ -53,6 +66,13 @@ export interface PaywallOptions {
    * Generated from `openapi.json` — see `src/schemas.ts`.
    */
   schemas?: Record<string, RouteSchema>;
+  /**
+   * Per-route request validation, keyed like `routePrices`. It runs once the
+   * client has sent an X-PAYMENT header for a rail this service accepts, and
+   * before the facilitator verifies or settles it, so a request that is going to
+   * be a 4xx is never charged. An unpaid request still gets the 402.
+   */
+  prechecks?: Record<string, RoutePrecheck>;
 }
 
 /**
@@ -321,6 +341,13 @@ export function paywall(routePrices: RoutePrices, opts: PaywallOptions): Request
         accepts,
         `unsupported rail: this endpoint does not accept ${payload.scheme} on ${payload.network}`,
       );
+    }
+
+    // ---- Refuse what the route cannot serve before any money moves ----
+    const problem = opts.prechecks?.[key]?.(req, res);
+    if (problem) {
+      res.status(problem.status).json(problem.body);
+      return;
     }
 
     const facilitator = useFacilitator({ url: facilitatorFor(requirement.network) as `${string}://${string}` });

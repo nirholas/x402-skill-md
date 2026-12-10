@@ -52,6 +52,7 @@
     "start": "node dist/server.js",
     "cli": "tsx src/cli.ts",
     "client": "tsx examples/agent-client.ts",
+    "test": "tsx --test tests/*.test.ts",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

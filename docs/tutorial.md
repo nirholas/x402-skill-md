@@ -276,13 +276,15 @@ Agents get this wrong and retry. Say so in your tool description.
 ## 10. Going to mainnet
 
 ```bash
-# EVM rail → Base mainnet
+# EVM rail → Base mainnet. The x402.org default lists test networks only, so point
+# FACILITATOR_URL at one that lists `base` (PayAI's /supported does, checked 2026-12-10).
 NETWORK=base
-FACILITATOR_URL=https://your-mainnet-facilitator.example
+FACILITATOR_URL=https://facilitator.payai.network
 
-# Solana rail → already mainnet by default
-SOLANA_NETWORK=mainnet-beta
+# Solana rail → mainnet unless SOLANA_NETWORK=devnet. Name the fee sponsor that
+# facilitator lists for `solana`: the built-in default is the devnet sponsor.
 SOLANA_FACILITATOR_URL=https://facilitator.payai.network
+SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww
 
 # your own addresses, or you are donating to the suite
 PAY_TO_ADDRESS=0xYourMainnetAddress

@@ -211,7 +211,8 @@ from this file alone whether it can pay at all. Full specification: `GET /spec`.
 | 402 | — | payment required or rejected; body is the dual-rail challenge with `error` explaining why |
 
 Note that a *non-conformant* `skill.md` is a **200 with `valid: false`**, not an error — you
-paid for the report and the report is the artifact. Only an unparseable request is a 4xx.
+paid for the report and the report is the artifact. Only an unparseable request is a 4xx, and
+it is refused before the payment is verified or settled, so it costs nothing.
 
 ## Data source
 

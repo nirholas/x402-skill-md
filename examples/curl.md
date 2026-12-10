@@ -228,6 +228,6 @@ route you want.
 | garbage header | 402, `error: "invalid X-PAYMENT header: …"` |
 | a rail we don't take | 402, `error: "unsupported rail: …"` |
 | short-paid or expired authorisation | 402, `error:` the facilitator's `invalidReason` |
-| an empty body | 400, `BAD_REQUEST` |
-| JSON with no `paths` to `/generate` | 400, `NOT_AN_OPENAPI_DOCUMENT` |
+| an empty body, with a payment header | 400, `BAD_REQUEST`, nothing settled |
+| JSON with no `paths` to `/generate`, with a payment header | 400, `NOT_AN_OPENAPI_DOCUMENT`, nothing settled |
 | a *non-conformant* skill.md | **200**, `valid: false` — that is a report, not an error |
