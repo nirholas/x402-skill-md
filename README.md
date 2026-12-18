@@ -70,7 +70,7 @@ Dual rail is an error, not a suggestion: an agent's wallet lives on one chain, s
 
 ## Generating from OpenAPI
 
-A price is read from, in order: `x-x402: { price: "$0.001" }` on the operation, the `maxAmountRequired` in a 402 response example (converted from USDC base units), then the `defaultPrice` option. An operation with none of these and no 402 response is treated as free, and anything guessed is reported in `warnings`.
+A price is read from, in order: `x-x402: { price: "$0.001" }` on the operation, the `amount` (or v1 `maxAmountRequired`) in a 402 response example (converted from USDC atomic units), then the `defaultPrice` option. An operation with none of these and no 402 response is treated as free, and anything guessed is reported in `warnings`.
 
 ```ts
 openapiToSkillMd(doc, {
@@ -82,7 +82,7 @@ openapiToSkillMd(doc, {
 });
 ```
 
-The Payment section of the output is built from `rails`, which defaults to `DEFAULT_RAILS` in `src/spec.ts`: `base-sepolia` with `https://x402.org/facilitator`, and Solana mainnet (`solana`) with `https://facilitator.payai.network`, both paying to the public x402 suite receive addresses (`0x40252CFD...2402` and `WwwuGbqH...WwW`). The CLI has no flag for rails, so a file from `npx x402-skill-md generate` names those suite wallets and testnet EVM rail until you edit them. Pass your own `rails` to the library, or `options.rails` in a `POST /generate` body, to document your own addresses and networks.
+The Payment section of the output is built from `rails`, which defaults to `DEFAULT_RAILS` in `src/spec.ts`: Base Sepolia (`eip155:84532`) and Solana Devnet (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`), both settled by `https://x402.org/facilitator` and both paying to the public x402 suite receive addresses (`0x40252CFD...2402` and `WwwuGbqH...WwW`). The CLI has no flag for rails, so a file from `npx x402-skill-md generate` names those suite wallets and test networks until you edit them. The generated Payment section describes x402 v2 (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE`, CAIP-2 networks, `amount`); the validator accepts CAIP-2 ids and the v1 network names. Pass your own `rails` to the library, or `options.rails` in a `POST /generate` body, to document your own addresses and networks.
 
 ## The paid service
 
@@ -103,31 +103,31 @@ npm test                      # paywall tests against a local facilitator
 Read the 402 for free, no wallet needed:
 
 ```bash
-curl -s -X POST localhost:4029/validate -H 'content-type: text/markdown' -d '# x' | jq '.accepts[] | {network, payTo, maxAmountRequired}'
+curl -s -X POST localhost:4029/validate -H 'content-type: text/markdown' -d '# x' | jq '.accepts[] | {network, payTo, amount}'
 ```
 
 ```json
-{ "network": "base-sepolia", "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "maxAmountRequired": "2000" }
-{ "network": "solana",       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "maxAmountRequired": "2000" }
+{ "network": "eip155:84532", "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "amount": "2000" }
+{ "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "amount": "2000" }
 ```
 
 Pay it with the example client (a throwaway Base Sepolia key funded from [faucet.circle.com](https://faucet.circle.com)): `PRIVATE_KEY=0x... npm run client`.
 
 ### Payment behaviour
 
-1. A paid route without an `X-PAYMENT` header answers 402 with one `accepts` entry per enabled rail, whatever the body holds.
+1. The service speaks x402 v2. A paid route without a `PAYMENT-SIGNATURE` header answers 402 with the challenge in the `PAYMENT-REQUIRED` header (and the body): one `accepts` entry per enabled rail, CAIP-2 network ids, whatever the body holds. A v1 `X-PAYMENT` header gets a 402 asking for an upgrade.
 2. With a header that matches a rail, the service first checks the request. A body that is not an OpenAPI document (`BAD_REQUEST`, `NOT_AN_OPENAPI_DOCUMENT`), options that make generation throw (`GENERATE_FAILED`), and an empty or non-string markdown body (`BAD_REQUEST`) are answered 400 and nothing is verified or settled.
-3. Otherwise the rail's facilitator verifies and settles, and the 200 body carries the answer with the receipt in `X-PAYMENT-RESPONSE` and in `receipt`. A non-conformant `skill.md` is a 200 with `valid: false`: that is the report you paid for.
+3. Otherwise the facilitator verifies the payment, the route answers, and the payment settles only if it answered below 400. The 200 carries the facilitator's settlement in `PAYMENT-RESPONSE`, and the body repeats the payment as `receipt` (its `transaction` is `null`: settlement happens after the body is built). A non-conformant `skill.md` is a 200 with `valid: false`: that is the report you paid for.
 
 | Rail | Default network | Variables | Facilitator default |
 | --- | --- | --- | --- |
-| EVM | `base-sepolia` (`NETWORK=base` for mainnet) | `PAY_TO_ADDRESS` | `FACILITATOR_URL`, `https://x402.org/facilitator` |
-| Solana | `solana` mainnet (`SOLANA_NETWORK=devnet` for devnet) | `SOLANA_PAY_TO_ADDRESS`, `SOLANA_FEE_PAYER` | `SOLANA_FACILITATOR_URL`, `https://facilitator.payai.network` |
+| EVM | Base Sepolia `eip155:84532` (`NETWORK=base` for mainnet) | `PAY_TO_ADDRESS` | `FACILITATOR_URL`: `https://x402.org/facilitator` on testnets, `https://facilitator.payai.network` on mainnet |
+| Solana | Solana Devnet, follows `NETWORK` (`SOLANA_NETWORK` overrides) | `SOLANA_PAY_TO_ADDRESS` | the same facilitator |
 
-Other variables: `PORT` (default `4029`) and `PUBLIC_BASE_URL` (the base of the `resource` field in the 402, set it behind a proxy). Both pay-to addresses default to the suite's public wallets, so payments go there until you set your own. Three defaults to know before leaving the demo setup (facilitator `/supported` lists checked on 2026-12-10, re-check with `curl <facilitator>/supported`):
+Other variables: `PORT` (default `4029`) and `PUBLIC_BASE_URL` (the base of the `resource` field in the 402, set it behind a proxy). Both pay-to addresses default to the suite's public wallets, so payments go there until you set your own. Defaults to know before leaving the demo setup:
 
-- The default EVM facilitator lists test networks only. For `NETWORK=base` set `FACILITATOR_URL=https://facilitator.payai.network`, which lists `base` and `solana`.
-- The Solana rail defaults to mainnet, but `SOLANA_FEE_PAYER` defaults to the devnet sponsor `2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4`. For `solana` mainnet set `SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww`. The devnet sponsor belongs with `SOLANA_NETWORK=devnet`.
+- Both rails default to test networks, so an unmodified server takes test USDC only. `NETWORK=base` moves both to mainnet and switches the default facilitator to PayAI's, which settles Base and Solana.
+- One facilitator settles both rails. At startup the server reads its `/supported` list, takes the Solana fee payer from it, and leaves out of the 402 any rail it cannot settle.
 - A rail whose pay-to address is missing or malformed is dropped from the 402 with a warning, and the other keeps working.
 
 There is no upstream API, no key and no state: nothing you post is stored, and the same document always produces the same file (only `generatedAt` changes).
@@ -152,7 +152,7 @@ From `x-x402.price` on the operation, then the amount in a 402 response example,
 
 ### Does the generated file name my wallet?
 
-Only if you pass `rails`. Without it the file documents the suite's default pay-to addresses on `base-sepolia` and Solana mainnet, with the devnet fee sponsor. The CLI cannot set rails, so edit the Payment table by hand or call the library with your own `rails` array, then validate again.
+Only if you pass `rails`. Without it the file documents the suite's default pay-to addresses on Base Sepolia and Solana Devnet. The CLI cannot set rails, so edit the Payment table by hand or call the library with your own `rails` array, then validate again.
 
 ### What does validate check, and what does it not?
 
@@ -160,11 +160,11 @@ It parses the Markdown and checks it against the 23 rules (structure, both rails
 
 ### Am I charged if my request is malformed?
 
-Not when it carries a payment header: a body with no `paths`, an empty or non-string markdown body, or options that make generation fail are rejected with a 400 before the facilitator settles. A request with no header gets the 402 first, so you see the price before anything else.
+No. With a payment header, a body with no `paths`, an empty or non-string markdown body, or options that make generation fail are rejected with a 400 before the facilitator even verifies the payment, and in any case the payment settles only after a 2xx answer. A request with no header gets the 402 first, so you see the price before anything else.
 
 ### Which networks does it accept payment on?
 
-USDC on Base (`base-sepolia` by default, `base` with `NETWORK=base`) and on Solana (`solana` by default, `solana-devnet` with `SOLANA_NETWORK=devnet`). Each 402 lists both and the client picks. Mainnet Base needs a facilitator that lists `base`, such as `https://facilitator.payai.network`.
+USDC on Base and on Solana: Base Sepolia (`eip155:84532`) and Solana Devnet (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`) by default, Base and Solana mainnet with `NETWORK=base` (settled by `https://facilitator.payai.network` unless `FACILITATOR_URL` says otherwise). Each 402 lists both and the client picks.
 
 ### Does it store the documents I send?
 

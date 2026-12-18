@@ -8,7 +8,7 @@ but it can make an HTTP request and pay a cent.
 ## The server
 
 ```bash
-npm install @modelcontextprotocol/sdk x402-fetch viem zod
+npm install @modelcontextprotocol/sdk @x402/fetch @x402/evm viem zod
 ```
 
 `mcp-skill-md.ts`:
@@ -16,19 +16,27 @@ npm install @modelcontextprotocol/sdk x402-fetch viem zod
 ```ts
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createWalletClient, http, publicActions } from "viem";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
-import { wrapFetchWithPayment } from "x402-fetch";
 import { z } from "zod";
 
 const BASE_URL = process.env.X402_SKILL_MD_URL ?? "http://localhost:4029";
 
 // One wallet, reused for every purchase. Its balance IS the spending cap.
 const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
-const wallet = createWalletClient({ account, chain: baseSepolia, transport: http() })
-  .extend(publicActions);
-const pay = wrapFetchWithPayment(fetch, wallet as never);
+const client = new x402Client().register("eip155:*", new ExactEvmScheme(account));
+
+// Optional hard cap per session, checked before each payment is signed.
+let spentMicros = 0n;
+const CAP_MICROS = 1_000_000n; // $1.00 in USDC atomic units
+client.onBeforePaymentCreation(async ({ selectedRequirements }) => {
+  const amount = BigInt(selectedRequirements.amount);
+  if (spentMicros + amount > CAP_MICROS) return { abort: true, reason: "x402 spend cap reached" };
+  spentMicros += amount;
+});
+
+const pay = wrapFetchWithPayment(fetch, client);
 
 const server = new McpServer({ name: "x402-skill-md", version: "0.1.0" });
 

@@ -20,14 +20,14 @@ format. It scores 100/100 against its own validator.
 
 ```jsonc
 {
-  "x402Version": 1,
+  "x402Version": 2,
   "name": "x402-skill-md",
   "skillMdVersion": "1.0",
   "spec": "/spec",
   "rules": "/rules",
   "rails": [
-    { "rail": "evm",    "network": "base-sepolia", "payTo": "0x40252CF…2402", "facilitator": "https://x402.org/facilitator" },
-    { "rail": "solana", "network": "solana",       "payTo": "WwwuGbqH…T3WwW", "facilitator": "https://facilitator.payai.network" }
+    { "rail": "evm",    "network": "eip155:84532", "payTo": "0x40252CF…2402", "facilitator": "https://x402.org/facilitator" },
+    { "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "payTo": "WwwuGbqH…T3WwW", "facilitator": "https://x402.org/facilitator" }
   ],
   "resources": [
     { "resource": "POST /generate", "price": "$0.01", "inputSchema": {…}, "outputSchema": {…} },
@@ -46,55 +46,51 @@ Every paid route answers an unpaid request with 402 and a **dual-rail** `accepts
 USDC on Base, USDC on Solana, same price, same artifact. Pick whichever chain your wallet
 lives on.
 
+The challenge comes in the `PAYMENT-REQUIRED` header (base64) and as the JSON body. Any
+x402 v2 client handles it: it signs for the rail it has a key for and retries with
+`PAYMENT-SIGNATURE`.
+
 **EVM rail:**
 
 ```ts
-import { wrapFetchWithPayment } from "x402-fetch";
-const pay = wrapFetchWithPayment(fetch, wallet);       // viem wallet client
+import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
 
-const res = await pay(`${BASE}/generate`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ openapi: myOpenApiDoc }),
-});
-const { skillMd, warnings, validation } = await res.json();
+const client = new x402Client().register("eip155:*", new ExactEvmScheme(privateKeyToAccount(key)));
+const pay = wrapFetchWithPayment(fetch, client);
+
+const res = await pay(`${BASE}/validate`);
 ```
 
-**Solana rail:**
+**Solana rail** — register the SVM scheme on the same client; it builds and signs the SPL
+transfer:
 
 ```ts
-import { prepareSolanaCheckout, encodeX402Payment } from "@three-ws/x402-payment-modal/server";
+import { ExactSvmScheme } from "@x402/svm/exact/client";
 
-const accept = challenge.accepts.find((a) => a.network.startsWith("solana"));
-const { tx_base64 } = await prepareSolanaCheckout({ accept, buyer: pubkey });
-const { x_payment } = encodeX402Payment({
-  accept,
-  signedTxBase64: await wallet.signTransaction(tx_base64),
-  resourceUrl: url,
-});
-await fetch(url, { method: "POST", headers: { "X-PAYMENT": x_payment, … }, body });
+client.register("solana:*", new ExactSvmScheme(solanaSigner)); // a @solana/kit signer
 ```
 
-Those helpers only *build and encode* the payment client-side. Verification and settlement
-happen server-side through the rail's own facilitator — and the facilitators differ per rail,
-which is exactly the kind of thing the format makes services declare.
-`accept.extra.feePayer` sponsors the SOL network fee, so an agent holding only USDC can pay.
+Verification and settlement happen server-side through the x402 facilitator, on both rails.
+`accept.extra.feePayer` is the facilitator's account that pays the SOL network fee, so an
+agent holding only USDC can pay.
 
 ### Reading the contract before you pay
 
-Every entry in `accepts` carries an `outputSchema` with two halves, so an agent can judge
-whether a call is worth its price and then make it correctly — without fetching the OpenAPI
-document first:
+The 402 carries the route's contract in the Bazaar discovery extension
+(`extensions.bazaar`), so an agent can judge whether a call is worth its price and then make
+it correctly — without fetching the OpenAPI document first:
 
-- **`outputSchema.input`** — `{ type: "http", method, queryParams?, pathParams?, bodyType?,
-  bodyFields? }`. Each value is the JSON Schema for that query parameter, path segment or
-  request-body field.
-- **`outputSchema.output`** — the JSON Schema of the 200 body you receive once payment
-  settles.
+- **`info.input`** — how to call the route (`type: "http"`, `method`, example query
+  parameters or JSON body); `schema.properties.input` holds the JSON Schema for each query
+  parameter or body field.
+- **`info.output`** — an example of the 200 body you receive once payment settles;
+  `schema.properties.output` holds its JSON Schema.
 
 Both halves are generated from `openapi.json`, so the runtime challenge and the published
-spec cannot drift apart. Both rails advertise the identical contract: which wallet you pay
-with never changes what the endpoint takes or returns.
+spec cannot drift apart. The contract is the same whichever rail you pay on: your wallet
+never changes what the endpoint takes or returns.
 
 You can probe a paid route safely: the paywall answers before any validation or existence
 check, so an unpaid request with a synthetic id or an empty body still returns the full
@@ -102,11 +98,11 @@ challenge rather than a 404 or a 400. Read the price and the contract first, dec
 
 ### Protocol version
 
-This service speaks **x402 v1** (`x402Version: 1`) — the version every client shipped in this
-repo, and in the examples above, is written against. v2 relocates the invocation contract to
-`extensions.bazaar.schema` and identifies networks with CAIP-2 ids; agentcash prefers it, and
-moving is a planned upgrade once the clients here can speak both. Until then, read `accepts[]`
-and ignore `extensions`.
+This service speaks **x402 v2** (`x402Version: 2`): the challenge is in the `PAYMENT-REQUIRED`
+header, the payment goes in `PAYMENT-SIGNATURE`, the receipt comes back in
+`PAYMENT-RESPONSE`, and networks are CAIP-2 ids (`eip155:84532`,
+`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`). A v1 client that sends `X-PAYMENT` gets a 402
+telling it to upgrade.
 
 ## 3. What you get
 
@@ -116,7 +112,7 @@ The 200 body **is** the purchase:
 - `POST /validate` → the report: findings, fixes, score, and what the validator understood
   about the service
 
-Plus `X-PAYMENT-RESPONSE`, a base64 receipt naming the rail, network and transaction.
+Plus `PAYMENT-RESPONSE`, a base64 receipt naming the rail, network and transaction.
 
 ### Rules worth encoding in your agent
 

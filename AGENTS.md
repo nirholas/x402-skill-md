@@ -17,7 +17,8 @@ A toolkit for the SKILL-MD 1.0 format (TypeScript, Express). `src/generate.ts` t
 - `src/parse.ts, src/validate.ts, src/generate.ts`: the library path, no runtime dependencies beyond Node
 - `src/index.ts`: the public exports; src/cli.ts: the x402-skill-md binary
 - `src/app.ts`: Express app, free routes, prechecks and the two paid handlers; src/server.ts: listen and banner
-- `src/payments.ts`: the dual-rail paywall (`prechecks` run before verify and settle)
+- `src/payments.ts`: the dual-rail x402 v2 paywall (`prechecks` run before verify; the payment settles only after a 2xx)
+- `src/x402.ts`: x402 v2 protocol layer shared across the suite (headers, CAIP-2 networks, one facilitator for both rails); do not edit it per repo
 - `src/schemas.ts`: the route schemas published in the 402
 - `docs/`: GitHub Pages site (served from `main` `/docs`, `.nojekyll`) and spec.md, the normative format; public/: served by the app
 - `skill.md, openapi.json`: this service's own contract, kept in step with the routes

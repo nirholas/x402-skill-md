@@ -15,12 +15,16 @@ export const SKILL_MD_VERSION = "1.0";
 export const DEFAULT_EVM_PAY_TO = "0x40252CFDF8B20Ed757D61ff157719F33Ec332402";
 export const DEFAULT_SOLANA_PAY_TO = "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW";
 
-/** USDC on every network the suite prices in. */
+/** USDC on every network the suite prices in, by v1 name and by CAIP-2 id (x402 v2). */
 export const USDC = {
   base: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   "base-sepolia": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
   solana: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
   "solana-devnet": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "eip155:8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "eip155:84532": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
 } as const;
 
 export type RailId = "evm" | "solana";
@@ -34,32 +38,39 @@ export type RailId = "evm" | "solana";
  */
 export interface Rail {
   rail: RailId;
+  /** CAIP-2 id (x402 v2), e.g. `eip155:84532`; the v1 names are still understood. */
   network: string;
   asset: string;
   assetAddress: string;
   payTo: string;
   facilitator: string;
-  /** Solana only: the sponsor account that pays the network fee. */
+  /**
+   * Solana only, optional: the account that pays the network fee. x402 v2
+   * services take it from their facilitator and send it in each 402.
+   */
   feePayer?: string;
 }
 
+/**
+ * The suite's default rails (x402 v2): Base Sepolia and Solana Devnet, both
+ * settled by the x402.org facilitator, which also supplies the Solana fee payer.
+ */
 export const DEFAULT_RAILS: Rail[] = [
   {
     rail: "evm",
-    network: "base-sepolia",
+    network: "eip155:84532",
     asset: "USDC",
-    assetAddress: USDC["base-sepolia"],
+    assetAddress: USDC["eip155:84532"],
     payTo: DEFAULT_EVM_PAY_TO,
     facilitator: "https://x402.org/facilitator",
   },
   {
     rail: "solana",
-    network: "solana",
+    network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
     asset: "USDC",
-    assetAddress: USDC.solana,
+    assetAddress: USDC["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"],
     payTo: DEFAULT_SOLANA_PAY_TO,
-    facilitator: "https://facilitator.payai.network",
-    feePayer: "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4",
+    facilitator: "https://x402.org/facilitator",
   },
 ];
 
@@ -135,13 +146,13 @@ export const RULES: Record<string, Rule> = {
     id: "SM005",
     severity: "error",
     title: "No EVM payment rail documented",
-    fix: "Name an EVM network (`base` or `base-sepolia`) and its `payTo` address in the Payment section.",
+    fix: "Name an EVM network (CAIP-2 `eip155:8453` / `eip155:84532`, or the v1 names `base` / `base-sepolia`) and its `payTo` address in the Payment section.",
   },
   SM006: {
     id: "SM006",
     severity: "error",
     title: "No Solana payment rail documented",
-    fix: "Name a Solana network (`solana` or `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay.",
+    fix: "Name a Solana network (CAIP-2 `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` / `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, or the v1 names `solana` / `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay.",
   },
   SM007: {
     id: "SM007",
@@ -201,7 +212,7 @@ export const RULES: Record<string, Rule> = {
     id: "SM016",
     severity: "warning",
     title: "No `x402Version` / protocol version stated",
-    fix: "State the x402 protocol version and scheme, e.g. “x402 v1, scheme `exact`”.",
+    fix: "State the x402 protocol version and scheme, e.g. “x402 v2, scheme `exact`”.",
   },
   SM017: {
     id: "SM017",

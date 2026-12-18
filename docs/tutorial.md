@@ -38,7 +38,7 @@ service: broken-service  endpoints: 0  rails: none
     fix: Document the base URL, e.g. `- **Base URL:** https://your-host` (a localhost placeholder is fine for a self-hosted service).
 ✗ SM006  No Solana payment rail documented
     There is no Payment section, so no Solana rail is documented.
-    fix: Name a Solana network (`solana` or `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay.
+    fix: Name a Solana network (CAIP-2 `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` / `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, or the v1 names `solana` / `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay.
 ✗ SM008 (line 5)  Endpoint heading does not match the grammar
     `## `GET /thing` — 1 cent` names an HTTP method but does not match the endpoint grammar.
     fix: Use ``## `METHOD /path` — $0.001`` : backticked `METHOD /path`, a dash, then `$amount` or `free`.
@@ -95,7 +95,7 @@ The generator reads a price from, in order of preference:
    }
    ```
 
-2. The `maxAmountRequired` in a **402 response example**, converted from USDC base units.
+2. The `amount` (v1: `maxAmountRequired`) in a **402 response example**, converted from USDC atomic units.
 3. `--default-price` from the command line.
 4. Otherwise: an operation with **no 402 response** is treated as free.
 
@@ -199,8 +199,9 @@ npm run dev               # http://localhost:4029
 x402-skill-md listening on http://localhost:4029
 SKILL-MD format version 1.0 · 23 rules
 Payment rails (USDC — the client picks):
-  evm     base-sepolia   → 0x40252CFDF8B20Ed757D61ff157719F33Ec332402  via https://x402.org/facilitator
-  solana  solana         → WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW  via https://facilitator.payai.network
+  evm     eip155:84532                             → 0x40252CFDF8B20Ed757D61ff157719F33Ec332402
+  solana  solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1  → WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW
+  facilitator: https://x402.org/facilitator
 Routes:
   POST /generate         $0.01
   POST /validate         $0.002
@@ -224,20 +225,21 @@ curl -i -s -X POST localhost:4029/validate -H 'content-type: text/markdown' -d '
 
 ```jsonc
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": { "url": "…", "description": "…", "mimeType": "application/json" },
   "accepts": [
-    { "scheme": "exact", "network": "base-sepolia", "maxAmountRequired": "2000",
+    { "scheme": "exact", "network": "eip155:84532", "amount": "2000",
       "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e", … },
-    { "scheme": "exact", "network": "solana", "maxAmountRequired": "2000",
+    { "scheme": "exact", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "amount": "2000",
       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", … }
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", … }
   ]
 }
 ```
 
-`maxAmountRequired` is in USDC base units — six decimals, so `"2000"` is $0.002.
+`amount` is in USDC atomic units — six decimals, so `"2000"` is $0.002.
 
 ## 8. Pay for one
 
@@ -253,8 +255,8 @@ SKILL-MD 1.0 — 23 rules, catalogue is free at GET /rules
 errors: 10, warnings: 10, infos: 3
 
 ① Unpaid request → expect a dual-rail 402
-   accepts: base-sepolia   10000 base units USDC → 0x40252CF…
-   accepts: solana         10000 base units USDC → WwwuGbqH…
+   accepts: eip155:84532                               10000 atomic units USDC → 0x40252CF…
+   accepts: solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1    10000 atomic units USDC → WwwuGbqH…
 
 ② Generating from 0xYourWallet on Base Sepolia — $0.01
 
@@ -276,15 +278,10 @@ Agents get this wrong and retry. Say so in your tool description.
 ## 10. Going to mainnet
 
 ```bash
-# EVM rail → Base mainnet. The x402.org default lists test networks only, so point
-# FACILITATOR_URL at one that lists `base` (PayAI's /supported does, checked 2026-12-10).
+# Both rails → mainnet (Solana follows NETWORK). The facilitator then defaults to
+# https://facilitator.payai.network, which settles Base and Solana; the Solana fee
+# payer is read from its /supported list.
 NETWORK=base
-FACILITATOR_URL=https://facilitator.payai.network
-
-# Solana rail → mainnet unless SOLANA_NETWORK=devnet. Name the fee sponsor that
-# facilitator lists for `solana`: the built-in default is the devnet sponsor.
-SOLANA_FACILITATOR_URL=https://facilitator.payai.network
-SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww
 
 # your own addresses, or you are donating to the suite
 PAY_TO_ADDRESS=0xYourMainnetAddress
@@ -294,10 +291,10 @@ SOLANA_PAY_TO_ADDRESS=YourSolanaAddress
 PUBLIC_BASE_URL=https://skill-md.yourdomain.com
 ```
 
-Facilitators are **per rail**. `https://x402.org/facilitator` settles Base Sepolia only; the
-Solana rail needs its own, which is why `SOLANA_FACILITATOR_URL` exists and defaults to
-PayAI's public one. Pointing both rails at one facilitator will silently fail to settle one
-of them.
+One facilitator settles both rails, as long as its `/supported` list names both networks:
+`https://x402.org/facilitator` does for Base Sepolia and Solana Devnet, PayAI's for Base and
+Solana mainnet. At startup the server drops (with a log line) any rail the facilitator does not
+list, rather than advertising a rail it cannot settle.
 
 Then list the deployment: submit your origin to [x402scan.com](https://x402scan.com), the
 x402 Bazaar, and [agentic.market](https://agentic.market). They read `/.well-known/x402`,

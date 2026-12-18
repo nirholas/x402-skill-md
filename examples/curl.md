@@ -37,36 +37,39 @@ curl -i -s -X POST localhost:4029/validate \
 ```http
 HTTP/1.1 402 Payment Required
 Content-Type: application/json
+PAYMENT-REQUIRED: eyJ4NDAyVmVyc2lvbiI6Miwi…
 ```
+
+The `PAYMENT-REQUIRED` header is the base64 of the same object the body carries (x402 v2):
 
 ```jsonc
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+    "url": "http://localhost:4029/validate",
+    "description": "Validate a posted skill.md and return a report with per-finding fixes",
+    "mimeType": "application/json",
+    "serviceName": "x402-skill-md"
+  },
   "accepts": [
     {
       "scheme": "exact",
-      "network": "base-sepolia",
-      "maxAmountRequired": "2000",              // 2000 base units = $0.002 USDC (6 dp)
-      "resource": "http://localhost:4029/validate",
-      "description": "Validate a posted skill.md and return a report with per-finding fixes",
-      "mimeType": "application/json",
+      "network": "eip155:84532",
+      "amount": "2000",              // 2000 atomic units = $0.002 USDC (6 dp)
       "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-      "maxTimeoutSeconds": 60,
+      "maxTimeoutSeconds": 120,
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
       "extra": { "name": "USDC", "version": "2" }
     },
     {
       "scheme": "exact",
-      "network": "solana",
-      "maxAmountRequired": "2000",
-      "resource": "http://localhost:4029/validate",
-      "description": "Validate a posted skill.md and return a report with per-finding fixes",
-      "mimeType": "application/json",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "amount": "2000",
       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-      "maxTimeoutSeconds": 60,
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-      "extra": { "name": "USD Coin", "decimals": 6, "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4" }
+      "maxTimeoutSeconds": 120,
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "extra": { "feePayer": "<the facilitator's fee payer>" }
     }
   ]
 }
@@ -77,16 +80,17 @@ PayAI settles the Solana one. They are not interchangeable.
 
 ## 2. Build the payment
 
-`X-PAYMENT` is base64 of a JSON payload proving you authorised exactly
-`maxAmountRequired` to `payTo` on the rail you chose.
+`PAYMENT-SIGNATURE` is base64 of an x402 v2 `PaymentPayload` (it echoes the `accepts` entry
+you picked in `accepted`) proving you authorised exactly
+`amount` to `payTo` on the rail you chose.
 
 **EVM rail** — an EIP-3009 `transferWithAuthorization` signature:
 
 ```jsonc
 {
-  "x402Version": 1,
-  "scheme": "exact",
-  "network": "base-sepolia",
+  "x402Version": 2,
+  "resource": { "url": "…", … },
+  "accepted": { "scheme": "exact", "network": "eip155:84532", "amount": "…", … },
   "payload": {
     "signature": "0x…",
     "authorization": {
@@ -107,7 +111,7 @@ PayAI settles the Solana one. They are not interchangeable.
 happen server-side through the facilitator.
 
 ```bash
-X_PAYMENT=$(printf '%s' "$PAYLOAD_JSON" | base64 -w0)
+PAYMENT_SIGNATURE=$(printf '%s' "$PAYLOAD_JSON" | base64 -w0)
 ```
 
 ## 3. Retry with the header → 200 + the report
@@ -115,7 +119,7 @@ X_PAYMENT=$(printf '%s' "$PAYLOAD_JSON" | base64 -w0)
 ```bash
 curl -i -s -X POST localhost:4029/validate \
   -H 'content-type: text/markdown' \
-  -H "X-PAYMENT: $X_PAYMENT" \
+  -H "PAYMENT-SIGNATURE: $PAYMENT_SIGNATURE" \
   --data-binary @broken.md
 ```
 
@@ -131,7 +135,7 @@ Too short.
 
 ```http
 HTTP/1.1 200 OK
-X-PAYMENT-RESPONSE: eyJzdWNjZXNzIjp0cnVlLCJyYWlsIjoiZXZtIiwi…
+PAYMENT-RESPONSE: eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6…
 ```
 
 ```json
@@ -162,7 +166,7 @@ X-PAYMENT-RESPONSE: eyJzdWNjZXNzIjp0cnVlLCJyYWlsIjoiZXZtIiwi…
       "severity": "error",
       "title": "No Solana payment rail documented",
       "detail": "There is no Payment section, so no Solana rail is documented.",
-      "fix": "Name a Solana network (`solana` or `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay."
+      "fix": "Name a Solana network (CAIP-2 `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` / `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, or the v1 names `solana` / `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay."
     },
     {
       "rule": "SM008",
@@ -192,7 +196,7 @@ npx x402-skill-md validate broken.md --json
 ```bash
 curl -s -X POST localhost:4029/generate \
   -H 'content-type: application/json' \
-  -H "X-PAYMENT: $X_PAYMENT_10000" \
+  -H "PAYMENT-SIGNATURE: $PAYMENT_SIGNATURE_10000" \
   -d '{"openapi": '"$(cat openapi.json)"', "options": {"baseUrl": "https://api.example.com"}}' \
   | jq -r .skillMd > skill.md
 ```
@@ -216,7 +220,7 @@ could not determine. It never invents a price silently.
 
 ## 5. Prices are separate payments
 
-`$0.01` for generate, `$0.002` for validate. `X-PAYMENT` is not a session: each paid call
+`$0.01` for generate, `$0.002` for validate. `PAYMENT-SIGNATURE` is not a session: each paid call
 needs its own signed payment for its own amount. Get the challenge from an unpaid call to the
 route you want.
 
@@ -224,10 +228,11 @@ route you want.
 
 | what you sent | you get |
 |---|---|
-| no header on a paid route | 402, `error: "X-PAYMENT header is required"` |
-| garbage header | 402, `error: "invalid X-PAYMENT header: …"` |
+| no header on a paid route | 402, `error: "PAYMENT-SIGNATURE header is required"` |
+| garbage header | 402, `error: "invalid PAYMENT-SIGNATURE header: …"` |
 | a rail we don't take | 402, `error: "unsupported rail: …"` |
 | short-paid or expired authorisation | 402, `error:` the facilitator's `invalidReason` |
+| valid payment, but settlement fails | 402, `error:` the facilitator's `errorReason`, no content |
 | an empty body, with a payment header | 400, `BAD_REQUEST`, nothing settled |
 | JSON with no `paths` to `/generate`, with a payment header | 400, `NOT_AN_OPENAPI_DOCUMENT`, nothing settled |
 | a *non-conformant* skill.md | **200**, `valid: false` — that is a report, not an error |

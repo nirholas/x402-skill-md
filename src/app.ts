@@ -1,4 +1,5 @@
 import express from "express";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -9,6 +10,7 @@ import {
   type RoutePrices,
 } from "./payments.js";
 import { ROUTE_SCHEMAS } from "./schemas.js";
+import { facilitatorUrl, liveManifest } from "./x402.js";
 import { openapiToSkillMd, type GenerateResult } from "./generate.js";
 import { validateSkillMd } from "./validate.js";
 import { RULES, SKILL_MD_VERSION, DEFAULT_RAILS } from "./spec.js";
@@ -35,7 +37,8 @@ export const PRICE_TABLE = [
 
 /**
  * Everything /generate and /validate can reject on, run before the paywall
- * settles so a bad request costs nothing. The parsed result is kept in
+ * verifies the payment, so a bad request never reaches the facilitator and
+ * costs nothing. (The paywall also settles only after a 2xx answer.) The parsed result is kept in
  * `res.locals` and the handlers reuse it.
  */
 const precheckGenerate: RoutePrecheck = (req, res) => {
@@ -119,7 +122,9 @@ app.get("/", (_req, res) => {
     openapi: "/openapi.json",
     payment: {
       protocol: "x402",
+      x402Version: 2,
       note: "Pay in USDC on Base or Solana — your client picks the rail.",
+      facilitator: facilitatorUrl(),
       rails: activeRails(),
     },
     endpoints: PRICE_TABLE,
@@ -144,9 +149,26 @@ app.get("/spec", (_req, res) =>
   res.type("text/markdown").sendFile(path.join(ROOT, "docs", "spec.md")),
 );
 
-app.get("/.well-known/x402", (_req, res) =>
-  res.type("application/json").sendFile(path.join(ROOT, "public", ".well-known", "x402")),
-);
+// Discovery manifest with the live rails (networks, payTo, facilitator).
+const manifest = JSON.parse(
+  readFileSync(path.join(ROOT, "public", ".well-known", "x402"), "utf8"),
+) as Record<string, unknown>;
+app.get("/.well-known/x402", async (_req, res) => {
+  const live = await liveManifest(manifest);
+  const payment = live.payment as { facilitator: string; rails: unknown[] };
+  // Keep any top-level facilitator/rails fields in step with the live config too.
+  res.type("application/json").send(
+    JSON.stringify(
+      {
+        ...live,
+        ...("facilitator" in manifest ? { facilitator: payment.facilitator } : {}),
+        ...("rails" in manifest ? { rails: payment.rails } : {}),
+      },
+      null,
+      2,
+    ),
+  );
+});
 app.get("/skill.md", (_req, res) => res.type("text/markdown").sendFile(path.join(ROOT, "skill.md")));
 app.get("/openapi.json", (_req, res) => res.sendFile(path.join(ROOT, "openapi.json")));
 app.use(express.static(path.join(ROOT, "public")));

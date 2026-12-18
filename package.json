@@ -1,6 +1,6 @@
 {
   "name": "x402-skill-md",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Generate a skill.md from an OpenAPI document and validate any skill.md against 23 rules. Library, CLI and an x402-paid Express service (USDC on Base or Solana).",
   "type": "module",
   "license": "Apache-2.0",
@@ -59,17 +59,20 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "@x402/core": "^2.34.0",
+    "@x402/evm": "^2.34.0",
+    "@x402/extensions": "^2.34.0",
+    "@x402/svm": "^2.34.0",
     "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "x402": "^1.2.0"
+    "express": "^5.3.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "@x402/fetch": "^2.34.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "viem": "^2.58.10",
-    "x402-fetch": "^1.2.0"
+    "viem": "^2.58.10"
   },
   "overrides": {
     "decode-uri-component@<=0.5.0": "^0.5.1",

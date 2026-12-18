@@ -8,8 +8,8 @@
  *
  * Pricing comes from, in order of preference:
  *   1. `x-x402.price` on the operation  (`"$0.001"`)
- *   2. a 402 response example's `accepts[].maxAmountRequired`, converted from
- *      USDC base units
+ *   2. a 402 response example's `accepts[].amount` (x402 v2) or
+ *      `accepts[].maxAmountRequired` (v1), converted from USDC atomic units
  *   3. `defaultPrice` from the options
  *   4. `free` — an operation with no 402 response is assumed free
  */
@@ -129,7 +129,8 @@ function priceFor(
   if (!challenge) return "free";
 
   const example = deref(doc, challenge)?.content?.["application/json"]?.example;
-  const amount = example?.accepts?.[0]?.maxAmountRequired;
+  // x402 v2 calls it `amount`; v1 examples used `maxAmountRequired`.
+  const amount = example?.accepts?.[0]?.amount ?? example?.accepts?.[0]?.maxAmountRequired;
   if (typeof amount === "string") {
     const usd = baseUnitsToUsd(amount);
     if (usd) return usd;
@@ -201,27 +202,29 @@ function railsTable(rails: Rail[]): string {
   return rows.join("\n");
 }
 
-/** A concrete 402 body for the documented rails, at the given price. */
+/** A concrete x402 v2 402 body (`PaymentRequired`) for the documented rails, at the given price. */
 function challengeExample(rails: Rail[], price: string, resource: string, description: string): string {
   const amount =
     price === "free" ? "0" : String(Math.round(Number(price.replace("$", "")) * 10 ** USDC_DECIMALS));
   const accepts = rails.map((r) => ({
     scheme: "exact",
     network: r.network,
-    maxAmountRequired: amount,
-    resource,
-    description,
-    mimeType: "application/json",
-    payTo: r.payTo,
-    maxTimeoutSeconds: 60,
+    amount,
     asset: r.assetAddress,
+    payTo: r.payTo,
+    maxTimeoutSeconds: 120,
     extra:
       r.rail === "solana"
-        ? { name: "USD Coin", decimals: 6, ...(r.feePayer ? { feePayer: r.feePayer } : {}) }
+        ? { feePayer: r.feePayer ?? "<the facilitator's fee payer>" }
         : { name: "USDC", version: "2" },
   }));
   return JSON.stringify(
-    { x402Version: 1, error: "X-PAYMENT header is required", accepts },
+    {
+      x402Version: 2,
+      error: "PAYMENT-SIGNATURE header is required",
+      resource: { url: resource, description, mimeType: "application/json" },
+      accepts,
+    },
     null,
     2,
   );
@@ -326,8 +329,9 @@ export function openapiToSkillMd(openapi: Json, options: GenerateOptions = {}): 
   out.push("## Payment");
   out.push("");
   out.push(
-    "This service speaks **x402** (HTTP 402 Payment Required), protocol version 1, scheme `exact`. " +
-      "Every paid route answers an unpaid request with a 402 whose `accepts` array carries **both rails — " +
+    "This service speaks **x402 v2** (HTTP 402 Payment Required), scheme `exact`. " +
+      "Every paid route answers an unpaid request with a 402 whose `PaymentRequired` object (in the " +
+      "`PAYMENT-REQUIRED` header, base64, and as the JSON body) carries **both rails — " +
       "USDC on Base (EVM) and USDC on Solana. Your client picks whichever it can sign.**",
   );
   out.push("");
@@ -350,16 +354,17 @@ export function openapiToSkillMd(openapi: Json, options: GenerateOptions = {}): 
     out.push("");
   }
   out.push(
-    "- **Asset:** USDC (6 decimals) on both rails. `maxAmountRequired` is in base units — `\"1000\"` is $0.001.",
+    "- **Asset:** USDC (6 decimals) on both rails. `amount` is in atomic units — `\"1000\"` is $0.001.",
   );
   out.push(
-    "- **How to pay:** any x402 client. `x402-fetch` + `viem` on the EVM rail; on Solana build the SPL " +
-      "`transferChecked` (the network fee is sponsored by `extra.feePayer`, so you need no SOL), sign it, and " +
-      "base64 the envelope into `X-PAYMENT`.",
+    "- **How to pay:** any x402 v2 client. `@x402/fetch` with `ExactEvmScheme` (`@x402/evm`) and a `viem` " +
+      "account on the EVM rail, or `ExactSvmScheme` (`@x402/svm`) on Solana (the network fee is paid by " +
+      "`extra.feePayer`, so you need no SOL). The client base64-encodes the signed payment into the " +
+      "`PAYMENT-SIGNATURE` header and retries.",
   );
   out.push(
-    "- **Receipt:** paid responses carry `X-PAYMENT-RESPONSE`, a base64 JSON settlement receipt naming the rail, " +
-      "network, transaction and payer.",
+    "- **Receipt:** paid responses carry `PAYMENT-RESPONSE`, the facilitator's base64 JSON settlement " +
+      "(`success`, `transaction`, `network`, `payer`).",
   );
   out.push("");
   out.push("Payment is per request. There is no account, no API key and no minimum.");

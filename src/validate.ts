@@ -42,8 +42,10 @@ export interface ValidationReport {
   checkedAt: string;
 }
 
-const EVM_NETWORK = /\b(base-sepolia|base)\b/;
-const SOLANA_NETWORK = /\b(solana-devnet|solana)\b/;
+// x402 v2 names networks by CAIP-2 id (`eip155:84532`, `solana:EtWT…`); v1 used
+// `base-sepolia` / `solana`. Either form documents a rail.
+const EVM_NETWORK = /\beip155:(?:8453|84532)\b|\b(base-sepolia|base)\b/;
+const SOLANA_NETWORK = /\bsolana:(?:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp|EtWTRABZaYq6iMfeYKouRu166VU2xqa1)\b|\b(solana-devnet|solana)\b/;
 const EVM_ADDRESS = /\b0x[0-9a-fA-F]{40}\b/;
 const SOLANA_ADDRESS = /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/;
 const PLACEHOLDER = /\b(TODO|FIXME|TBD|XXX)\b|<(your[- ]?\w+|placeholder|fill[- ]?me)>/i;
@@ -141,7 +143,7 @@ export function validateParsed(doc: ParsedSkill): ValidationReport {
         "SM005",
         EVM_NETWORK.test(body)
           ? "An EVM network is named but no `0x…` payTo address appears in the Payment section."
-          : "No EVM network (`base` / `base-sepolia`) is named in the Payment section.",
+          : "No EVM network (`eip155:8453` / `eip155:84532`, or `base` / `base-sepolia`) is named in the Payment section.",
         payment.line,
       );
     }
@@ -150,11 +152,11 @@ export function validateParsed(doc: ParsedSkill): ValidationReport {
         "SM006",
         SOLANA_NETWORK.test(body)
           ? "A Solana network is named but no base58 payTo address appears in the Payment section."
-          : "No Solana network (`solana` / `solana-devnet`) is named in the Payment section.",
+          : "No Solana network (`solana:5eykt…` / `solana:EtWT…`, or `solana` / `solana-devnet`) is named in the Payment section.",
         payment.line,
       );
     }
-    if (!/x402\s*v?1|x402Version/i.test(body)) {
+    if (!/x402\s*v?[12]\b|x402Version|protocol version [12]\b/i.test(body)) {
       add("SM016", "The Payment section does not state the x402 protocol version.", payment.line);
     }
     const hasChallenge =

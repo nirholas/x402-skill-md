@@ -25,64 +25,73 @@ fix rather than a verdict. It also **defines the format**: the specification liv
 
 ## Payment
 
-This service speaks **x402** (HTTP 402 Payment Required), protocol version 1, scheme
-`exact`. Every paid route answers an unpaid request with a 402 whose `accepts` array carries
-**two rails — USDC on Base (EVM) and USDC on Solana. Your client picks whichever it can
-sign.**
+This service speaks **x402 v2** (HTTP 402 Payment Required), scheme `exact`. Every paid
+route answers an unpaid request with a 402 whose `PaymentRequired` object (in the
+`PAYMENT-REQUIRED` header, base64, and as the JSON body) carries **two rails — USDC on Base
+(EVM) and USDC on Solana. Your client picks whichever it can sign.**
 
 | rail | network | asset | payTo | facilitator |
 |---|---|---|---|---|
-| evm | `base-sepolia` | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
-| solana | `solana` | USDC `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://facilitator.payai.network` |
+| evm | `eip155:84532` (Base Sepolia) | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
+| solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Solana Devnet) | USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://x402.org/facilitator` |
 
-Facilitators are per rail, not per service: the reference `x402.org` facilitator settles
-Base Sepolia only, so the Solana rail points at PayAI's. Override with `FACILITATOR_URL` and
-`SOLANA_FACILITATOR_URL`.
+Both rails default to test networks; `NETWORK=base` moves both to mainnet (`eip155:8453`,
+`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`). One facilitator settles both rails:
+`https://x402.org/facilitator` on testnets, `https://facilitator.payai.network` on mainnet
+(override with `FACILITATOR_URL`). The Solana `feePayer` comes from that facilitator.
 
 ```json
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+    "url": "http://localhost:4029/generate",
+    "description": "Generate a conformant skill.md from a posted OpenAPI document",
+    "mimeType": "application/json",
+    "serviceName": "x402-skill-md"
+  },
   "accepts": [
     {
       "scheme": "exact",
-      "network": "base-sepolia",
-      "maxAmountRequired": "10000",
-      "resource": "http://localhost:4029/generate",
-      "description": "Generate a conformant skill.md from a posted OpenAPI document",
-      "mimeType": "application/json",
+      "network": "eip155:84532",
+      "amount": "10000",
       "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-      "maxTimeoutSeconds": 60,
+      "maxTimeoutSeconds": 120,
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
       "extra": { "name": "USDC", "version": "2" }
     },
     {
       "scheme": "exact",
-      "network": "solana",
-      "maxAmountRequired": "10000",
-      "resource": "http://localhost:4029/generate",
-      "description": "Generate a conformant skill.md from a posted OpenAPI document",
-      "mimeType": "application/json",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "amount": "10000",
       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-      "maxTimeoutSeconds": 60,
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-      "extra": { "name": "USD Coin", "decimals": 6, "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4" }
+      "maxTimeoutSeconds": 120,
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "extra": { "feePayer": "<the facilitator's fee payer>" }
     }
-  ]
+  ],
+  "extensions": { "bazaar": { "info": { "input": { "…": "…" }, "output": { "…": "…" } }, "schema": { "…": "…" } } }
 }
 ```
 
-- **Asset:** USDC (6 decimals) on both rails. `maxAmountRequired` is in base units —
+- **Asset:** USDC (6 decimals) on both rails. `amount` is in atomic units —
   `"10000"` is $0.01.
-- **Invocation contract:** every accept also carries `outputSchema.input` (how to build the
-  request — method, query/path params, JSON body fields) and `outputSchema.output` (the JSON
-  Schema of the 200 body). Both are elided above for readability and both are generated from
-  `openapi.json`, so an agent can plan and call the route from the challenge alone.
-- **How to pay:** any x402 client. `x402-fetch` + `viem` on the EVM rail; on Solana build the
-  SPL `transferChecked` (the network fee is sponsored by `extra.feePayer`, so you need no
-  SOL), sign it, and base64 the envelope into `X-PAYMENT`.
-- **Receipt:** paid responses carry `X-PAYMENT-RESPONSE` (base64 JSON with `rail`, `network`,
-  `transaction`, `payer`, `amount`) and repeat it inline as `receipt`.
+- **Invocation contract:** the challenge carries the Bazaar discovery extension
+  (`extensions.bazaar`): `info.input` (how to build the request — method, JSON body fields)
+  and `info.output` (an example of the 200 body), with JSON Schemas for both. They are elided
+  above and generated from `openapi.json`, so an agent can plan and call the route from the
+  challenge alone.
+- **How to pay:** any x402 v2 client. `@x402/fetch` with `ExactEvmScheme` from
+  `@x402/evm/exact/client` (and a `viem` account) on the EVM rail, or `ExactSvmScheme` from
+  `@x402/svm/exact/client` on Solana (the network fee is paid by `extra.feePayer`, so you need
+  no SOL). The payment goes in `PAYMENT-SIGNATURE`; a v1 `X-PAYMENT` header is refused.
+- **When you are charged:** a request the route cannot serve (no `paths`, an empty skill.md,
+  a generator error) is answered `400` before the payment is even verified, and the payment
+  settles only if the route answered below 400. Errors cost nothing.
+- **Receipt:** paid responses carry `PAYMENT-RESPONSE` (base64 JSON: `success`,
+  `transaction`, `network`, `payer`). The body repeats the payment inline as `receipt`
+  (`rail`, `network`, `payer`, `amount`, `asset`); its `transaction` is `null` because
+  settlement happens after the body is built — read the hash from the header.
 
 Payment is per request. No account, no key, no minimum.
 
@@ -103,8 +112,8 @@ you can commit.
 | `options.frontmatter` | body | boolean | no | Emit the YAML frontmatter block. Default `true` |
 | `options.rails` | body | array | no | Rails to document. Defaults to the suite's dual-rail pair |
 
-Pricing is read from, in order: `x-x402.price` on the operation; the `maxAmountRequired` in a
-402 response example, converted from USDC base units; `options.defaultPrice`; otherwise the
+Pricing is read from, in order: `x-x402.price` on the operation; the `amount` in a
+402 response example (x402 v2 `amount`, or v1 `maxAmountRequired`), converted from USDC atomic units; `options.defaultPrice`; otherwise the
 operation is treated as free if it declares no 402. Anything guessed is reported in
 `warnings` — the generator never invents a price silently.
 
@@ -128,7 +137,7 @@ operation is treated as free if it declares no 402. Anything guessed is reported
     "findings": []
   },
   "generatedAt": "2026-08-07T12:00:00.000Z",
-  "receipt": { "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…" }
+  "receipt": { "success": true, "rail": "evm", "network": "eip155:84532", "transaction": null, "payer": "0x…", "amount": "…" }
 }
 ```
 
@@ -169,7 +178,7 @@ is wrong *in this document*, and the exact remedy.
     }
   ],
   "checkedAt": "2026-08-07T12:00:00.000Z",
-  "receipt": { "success": true, "rail": "solana", "network": "solana", "transaction": "5Qm…" }
+  "receipt": { "success": true, "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "transaction": null, "payer": "…", "amount": "…" }
 }
 ```
 

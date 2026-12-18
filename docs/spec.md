@@ -131,8 +131,8 @@ the part an agent needs before it can do anything else.
 
 | requirement | rule |
 |---|---|
-| An EVM network (`base` or `base-sepolia`) **and** a `0x…` payTo address | SM005 (error) |
-| A Solana network (`solana` or `solana-devnet`) **and** a base58 payTo address | SM006 (error) |
+| An EVM network (CAIP-2 `eip155:8453` / `eip155:84532`, or the v1 names `base` / `base-sepolia`) **and** a `0x…` payTo address | SM005 (error) |
+| A Solana network (CAIP-2 `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` / `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, or `solana` / `solana-devnet`) **and** a base58 payTo address | SM006 (error) |
 | The x402 protocol version and scheme | SM016 (warning) |
 | A fenced JSON example of a real 402 body containing `accepts` | SM018 (warning) |
 
@@ -158,95 +158,101 @@ The recommended rendering is a table — dense, parseable, and readable by a mod
 ```markdown
 | rail | network | asset | payTo | facilitator |
 |---|---|---|---|---|
-| evm | `base-sepolia` | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
-| solana | `solana` | USDC `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://facilitator.payai.network` |
+| evm | `eip155:84532` | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
+| solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` | USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://x402.org/facilitator` |
 ```
+
+x402 v2 names networks by CAIP-2 id: `eip155:8453` (Base), `eip155:84532` (Base Sepolia),
+`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` (Solana), `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`
+(Solana Devnet). The v1 names `base`, `base-sepolia`, `solana` and `solana-devnet` are still
+recognised by the validator.
 
 Prose is also accepted — the validator looks for a network name and an address of the right
 shape within the section, not for a specific layout.
 
-#### The facilitator column is per rail, not per service
+#### The facilitator column says who settles each rail
 
-This matters and is easy to get wrong. A facilitator is the component that verifies a signed
-payment and broadcasts settlement, and **facilitators are chain-specific**. The reference
-`https://x402.org/facilitator` settles Base Sepolia only; it will not settle a Solana
-payment. A service documenting both rails therefore has **two** facilitator endpoints, and
-the document MUST show which belongs to which network. A client that assumes one facilitator
-for the whole service will send a valid Solana payment to an endpoint that cannot settle it.
+A facilitator is the component that verifies a signed payment and broadcasts settlement, and
+it settles only the networks its `/supported` response lists. The document MUST show, for
+each rail, a facilitator that lists that rail's network. A client or operator that points a
+rail at a facilitator that does not list its network gets payments that verify nowhere.
 
-The suite's convention, which implementations SHOULD follow:
+One facilitator can serve both rails when it lists both networks. The suite's convention,
+which implementations SHOULD follow:
 
-| rail | default facilitator | env override |
+| networks | default facilitator | env override |
 |---|---|---|
-| evm | `https://x402.org/facilitator` | `FACILITATOR_URL` |
-| solana | `https://facilitator.payai.network` | `SOLANA_FACILITATOR_URL` |
+| Base Sepolia + Solana Devnet (the defaults) | `https://x402.org/facilitator` | `FACILITATOR_URL` |
+| Base + Solana mainnet | `https://facilitator.payai.network` | `FACILITATOR_URL` |
+
+The Solana fee payer (`extra.feePayer`) belongs to the facilitator, so a service SHOULD read it
+from the facilitator's `/supported` list rather than hard-code it.
 
 ### 5.4 The challenge example
 
 Include a real 402 body. This is the single highest-value block in the file, because a client
-can be written against it with no guessing:
+can be written against it with no guessing. In x402 v2 the same object is also sent, base64,
+in the `PAYMENT-REQUIRED` header; the client pays in `PAYMENT-SIGNATURE`:
 
 ```json
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+    "url": "https://domains.example.com/check/example.com",
+    "description": "Live RDAP lookup for one domain",
+    "mimeType": "application/json",
+    "serviceName": "x402-skill-md"
+  },
   "accepts": [
     {
       "scheme": "exact",
-      "network": "base-sepolia",
-      "maxAmountRequired": "1000",
-      "resource": "https://domains.example.com/check/example.com",
-      "description": "Live RDAP lookup for one domain",
-      "mimeType": "application/json",
+      "network": "eip155:84532",
+      "amount": "1000",
       "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-      "maxTimeoutSeconds": 60,
+      "maxTimeoutSeconds": 120,
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-      "outputSchema": { "input": { "…": "§5.5" }, "output": { "…": "§5.5" } },
       "extra": { "name": "USDC", "version": "2" }
     },
     {
       "scheme": "exact",
-      "network": "solana",
-      "maxAmountRequired": "1000",
-      "resource": "https://domains.example.com/check/example.com",
-      "description": "Live RDAP lookup for one domain",
-      "mimeType": "application/json",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "amount": "1000",
       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-      "maxTimeoutSeconds": 60,
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-      "outputSchema": { "input": { "…": "§5.5" }, "output": { "…": "§5.5" } },
-      "extra": {
-        "name": "USD Coin",
-        "decimals": 6,
-        "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4"
-      }
+      "maxTimeoutSeconds": 120,
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "extra": { "feePayer": "<the facilitator's fee payer>" }
     }
-  ]
+  ],
+  "extensions": { "bazaar": { "info": { "input": { "…": "§5.5" }, "output": { "…": "§5.5" } }, "schema": { "…": "§5.5" } } }
 }
 ```
 
 Notes a document SHOULD make explicit, because clients get them wrong:
 
-- **`maxAmountRequired` is in the asset's base units.** USDC has six decimals, so `"1000"`
+- **`amount` is in the asset's atomic units.** USDC has six decimals, so `"1000"`
   is $0.001 and `"10000"` is $0.01. It is not dollars and it is not a float.
 - **`extra` differs per rail.** On EVM it is the EIP-712 domain the wallet needs to build the
-  `transferWithAuthorization` signature. On Solana it carries `decimals` and `feePayer` — the
-  facilitator's sponsor account, which pays the SOL network fee so a buyer holding only USDC
-  can still transact.
-- **`resource` is the absolute URL being purchased**, path only. If the price does not vary
+  `transferWithAuthorization` signature. On Solana it carries `feePayer` — the facilitator's
+  account, which pays the SOL network fee so a buyer holding only USDC can still transact.
+- **`resource.url` is the absolute URL being purchased**, path only. If the price does not vary
   with the query string, say so.
-- **`outputSchema` is elided above only to keep the example readable.** In a real challenge it
-  is spelled out in full on every entry — see §5.5.
+- **`extensions.bazaar` is elided above only to keep the example readable.** In a real
+  challenge it is spelled out in full — see §5.5.
 
-### 5.5 The invocation contract (`outputSchema`)
+### 5.5 The invocation contract (`extensions.bazaar`)
 
-Every accept entry SHOULD carry an `outputSchema` — the machine-readable half of what the rest
-of this document says in prose. It is what lets an agent that has never seen the service
+Every challenge SHOULD carry the route's invocation contract — the machine-readable half of
+what the rest of this document says in prose. In x402 v2 it is published once per challenge as
+the Bazaar discovery extension (`extensions.bazaar`: an `info` example and a JSON `schema`);
+x402 v1 carried the same `{ input, output }` pair as `outputSchema` on every accept entry. It is what lets an agent that has never seen the service
 decide whether the call is worth the price and then make it correctly, from the challenge
 alone, with no second fetch:
 
+The contract, as a service derives it (the Bazaar extension is built from it):
+
 ```json
-"outputSchema": {
+{
   "input": {
     "type": "http",
     "method": "GET",
@@ -285,9 +291,9 @@ Two rules keep this honest:
    with `$ref`s resolved so the challenge stands alone. Discovery crawlers treat the runtime
    402 as authoritative, so a hand-maintained copy that drifts from the spec is worse than no
    copy at all.
-2. **Every accept entry carries the same contract.** Which rail a buyer pays on cannot change
-   what the endpoint accepts or returns, so `outputSchema` MUST be identical across the EVM
-   and Solana entries.
+2. **Every rail carries the same contract.** Which rail a buyer pays on cannot change what the
+   endpoint accepts or returns. In x402 v2 this holds by construction (one extension per
+   challenge); a v1 `outputSchema` MUST be identical across the EVM and Solana entries.
 
 Omitting `input` or `output` is what the x402scan discovery audit reports as
 `SCHEMA_INPUT_MISSING` / `SCHEMA_OUTPUT_MISSING`, both **errors** — it is the difference
@@ -314,24 +320,27 @@ skips it, and the service can end up passing an audit while being unregisterable
 an information leak, since a 404-before-402 tells an unpaying caller which ids exist.
 
 In practice this is an ordering rule about middleware. The paywall must sit *above* every
-paid handler, and the handler must assume it only ever runs on a settled request:
+paid handler, and the handler must assume it only ever runs on a verified payment:
 
 ```ts
 app.use(paywall(PAID_ROUTES, { … }));      // 402 for anything unpaid
-app.get("/verify/:id", (req, res) => {      // only reached after settlement
+app.get("/verify/:id", (req, res) => {      // only reached with a verified payment
   const record = store.get(req.params.id);
   if (!record) return res.status(404).json({ error: "NOT_FOUND" });
   …
 });
 ```
 
-A 404 for a genuinely unknown id is correct — *after* payment. Services that cannot charge for
-a miss should validate cheaply and refund, or price the lookup as the search it is.
+A 404 for a genuinely unknown id is correct — *after* the payment is verified. In the x402 v2
+flow the payment settles only once the handler answered below 400, so a miss costs the buyer
+nothing; a service that settles before its handler (for example because the handler must know
+the funds moved) should say so and validate cheaply first.
 
 ### 5.7 The receipt
 
-A document SHOULD state that paid responses carry `X-PAYMENT-RESPONSE`: base64 JSON naming
-the rail, network, transaction and payer. Agents use it to reconcile spend.
+A document SHOULD state that paid responses carry `PAYMENT-RESPONSE`: the facilitator's base64
+JSON settlement (`success`, `transaction`, `network`, `payer`). Agents use it to reconcile
+spend.
 
 ---
 
@@ -571,36 +580,35 @@ particular moment. One paid route, one free route, no account required.
 
 ## Payment
 
-x402 v1, scheme `exact`. Unpaid requests get a 402 whose `accepts` array lists both rails —
-USDC on Base and USDC on Solana. Your client picks.
+x402 v2, scheme `exact`. Unpaid requests get a 402 (also in the `PAYMENT-REQUIRED` header)
+whose `accepts` array lists both rails — USDC on Base and USDC on Solana. Your client picks.
 
 | rail | network | payTo | facilitator |
 |---|---|---|---|
-| evm | `base-sepolia` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
-| solana | `solana` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://facilitator.payai.network` |
+| evm | `eip155:84532` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
+| solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://x402.org/facilitator` |
 
 ```json
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": { "url": "https://example.com/now", "mimeType": "application/json" },
   "accepts": [
-    { "scheme": "exact", "network": "base-sepolia", "maxAmountRequired": "1000",
+    { "scheme": "exact", "network": "eip155:84532", "amount": "1000",
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
       "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-      "resource": "https://example.com/now", "mimeType": "application/json",
-      "maxTimeoutSeconds": 60, "extra": { "name": "USDC", "version": "2" } },
-    { "scheme": "exact", "network": "solana", "maxAmountRequired": "1000",
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "maxTimeoutSeconds": 120, "extra": { "name": "USDC", "version": "2" } },
+    { "scheme": "exact", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "amount": "1000",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-      "resource": "https://example.com/now", "mimeType": "application/json",
-      "maxTimeoutSeconds": 60,
-      "extra": { "name": "USD Coin", "decimals": 6, "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4" } }
+      "maxTimeoutSeconds": 120,
+      "extra": { "feePayer": "<the facilitator's fee payer>" } }
   ]
 }
 ```
 
-Amounts are USDC base units — `"1000"` is $0.001. Paid responses carry an
-`X-PAYMENT-RESPONSE` receipt.
+Amounts are USDC atomic units — `"1000"` is $0.001. Pay in `PAYMENT-SIGNATURE`; paid
+responses carry a `PAYMENT-RESPONSE` receipt.
 
 ## `GET /now` — $0.001
 

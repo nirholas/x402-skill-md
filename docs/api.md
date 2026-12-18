@@ -43,7 +43,7 @@ Either the OpenAPI document itself, or a wrapper:
 In order of preference:
 
 1. `x-x402.price` (or `x-402.price`) on the operation — `"$0.001"`
-2. the `maxAmountRequired` in a 402 response **example**, converted from USDC base units
+2. the `amount` (v1: `maxAmountRequired`) in a 402 response **example**, converted from USDC atomic units
 3. `options.defaultPrice`
 4. otherwise: an operation with **no 402 response** is treated as `free`
 
@@ -69,7 +69,7 @@ Every guess produces an entry in `warnings`. The generator never invents a price
     "findings": []
   },
   "generatedAt": "2026-08-07T12:00:00.000Z",
-  "receipt": { "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…" }
+  "receipt": { "success": true, "rail": "evm", "network": "eip155:84532", "transaction": null, "payer": "0x…", "amount": "…" }
 }
 ```
 
@@ -87,10 +87,11 @@ Every guess produces an entry in `warnings`. The generator never invents a price
 | 400 | `BAD_REQUEST` | body is not a JSON object |
 | 400 | `NOT_AN_OPENAPI_DOCUMENT` | the posted JSON has no `paths` object |
 | 400 | `GENERATE_FAILED` | conversion threw; `message` says why |
-| 402 | — | payment required or rejected |
+| 402 | — | payment required, rejected or not settled |
 
-The three 400s are raised before the payment is verified or settled: a request that carries an
-`X-PAYMENT` header but cannot be served is refused and nothing is charged. (An unpaid request
+The three 400s are raised before the payment is verified or settled: a request that carries a
+`PAYMENT-SIGNATURE` header but cannot be served is refused and nothing is charged. (The paywall
+also settles only after a 2xx answer.) (An unpaid request
 still gets the 402 first, whatever it contains.)
 
 ---
@@ -142,11 +143,11 @@ is the artifact. Only an unparseable *request* is a 4xx.
       "severity": "error",
       "title": "No Solana payment rail documented",
       "detail": "There is no Payment section, so no Solana rail is documented.",
-      "fix": "Name a Solana network (`solana` or `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay."
+      "fix": "Name a Solana network (CAIP-2 `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` / `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, or the v1 names `solana` / `solana-devnet`) and its `payTo` address in the Payment section. Every conformant skill.md is dual-rail: an agent's wallet lives on one chain, and it must be able to tell from this file alone whether it can pay."
     }
   ],
   "checkedAt": "2026-08-07T12:00:00.000Z",
-  "receipt": { "success": true, "rail": "solana", "network": "solana", "transaction": "5Qm…" }
+  "receipt": { "success": true, "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "transaction": null, "payer": "…", "amount": "…" }
 }
 ```
 
@@ -183,7 +184,7 @@ is the artifact. Only an unparseable *request* is a 4xx.
 |---|---|---|
 | 400 | `BAD_REQUEST` | empty body, or neither markdown nor `{ skillMd }` |
 | 400 | `VALIDATE_FAILED` | the file could not be parsed at all |
-| 402 | — | payment required or rejected |
+| 402 | — | payment required, rejected or not settled |
 
 The 400s are raised before the payment is verified or settled, so a request that cannot be
 served is never charged.
@@ -204,7 +205,7 @@ against before paying to be judged, and most problems are cheaper to avoid than 
       "id": "SM006",
       "severity": "error",
       "title": "No Solana payment rail documented",
-      "fix": "Name a Solana network (`solana` or `solana-devnet`) and its `payTo` address in the Payment section…"
+      "fix": "Name a Solana network (CAIP-2 `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` / `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, or the v1 names `solana` / `solana-devnet`) and its `payTo` address in the Payment section…"
     }
   ]
 }
@@ -261,13 +262,23 @@ re-parsing Markdown.
 
 ## Payment
 
-### The 402 body
+### The 402 challenge
+
+x402 v2. The `PaymentRequired` object goes out base64-encoded in the `PAYMENT-REQUIRED`
+header and as the JSON body:
 
 ```jsonc
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
-  "accepts": [ /* one PaymentRequirements per rail */ ]
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+    "url": "http://localhost:4029/validate",          // absolute URL, path only — the query string does not affect price
+    "description": "Validate a posted skill.md and return a report with per-finding fixes",
+    "mimeType": "application/json",
+    "serviceName": "x402-skill-md"
+  },
+  "accepts": [ /* one PaymentRequirements per rail */ ],
+  "extensions": { "bazaar": { /* the route's input and output schemas */ } }
 }
 ```
 
@@ -276,34 +287,43 @@ re-parsing Markdown.
 | field | example | notes |
 |---|---|---|
 | `scheme` | `"exact"` | the only scheme accepted |
-| `network` | `"base-sepolia"` / `"solana"` | switched by `NETWORK` and `SOLANA_NETWORK` |
-| `maxAmountRequired` | `"10000"` | base units; USDC has 6 decimals, so this is $0.01 |
-| `resource` | `"http://localhost:4029/generate"` | absolute URL being purchased |
-| `description` | `"Generate a conformant skill.md…"` | shown by wallets and the checkout modal |
-| `mimeType` | `"application/json"` | what the 200 will be |
-| `payTo` | `0x40252CF…` / `WwwuGbqH…` | receive address for that rail |
-| `maxTimeoutSeconds` | `60` | how long the authorisation stays valid |
+| `network` | `"eip155:84532"` / `"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"` | CAIP-2: Base Sepolia / Solana Devnet by default; `NETWORK=base` gives `eip155:8453` / `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` |
+| `amount` | `"2000"` | atomic units; USDC has 6 decimals, so this is $0.002 |
 | `asset` | USDC address / SPL mint | the token you pay in |
-| `extra` | `{ name, version }` / `{ name, decimals, feePayer }` | EIP-712 domain on EVM; the fee sponsor on Solana |
+| `payTo` | `0x40252CF…` / `WwwuGbqH…` | receive address for that rail |
+| `maxTimeoutSeconds` | `120` | how long the authorisation stays valid |
+| `extra` | `{ name, version }` / `{ feePayer }` | EIP-712 domain on EVM; the facilitator's fee payer on Solana |
 
-Facilitators are **per rail** — `FACILITATOR_URL` for EVM (default `https://x402.org/facilitator`,
-which settles Base Sepolia only) and `SOLANA_FACILITATOR_URL` for Solana (default
-`https://facilitator.payai.network`).
+The client retries with `PAYMENT-SIGNATURE`: base64 of an x402 v2 `PaymentPayload` that
+echoes the chosen entry in `accepted`. The server verifies it, runs the route, and settles
+only if the route answered below 400.
 
 ### The receipt
 
-Paid responses set `X-PAYMENT-RESPONSE` to base64 JSON and repeat it inline as `receipt`:
+Paid responses set `PAYMENT-RESPONSE` to the facilitator's settlement, base64 JSON:
 
 ```json
 {
   "success": true,
-  "rail": "evm",
-  "network": "base-sepolia",
-  "transaction": "0xabc…",
-  "payer": "0xYourWallet",
-  "amount": "10000",
-  "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-  "resource": "http://localhost:4029/generate"
+  "transaction": "5Qm…",
+  "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  "payer": "…"
+}
+```
+
+The body repeats the payment inline as `receipt`, written before settlement, so its
+`transaction` is `null`:
+
+```json
+{
+  "success": true,
+  "rail": "solana",
+  "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  "transaction": null,
+  "payer": "…",
+  "amount": "2000",
+  "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "resource": "http://localhost:4029/validate"
 }
 ```
 
@@ -311,11 +331,12 @@ Paid responses set `X-PAYMENT-RESPONSE` to base64 JSON and repeat it inline as `
 
 | `error` | meaning |
 |---|---|
-| `X-PAYMENT header is required` | first, unpaid attempt — normal |
-| `invalid X-PAYMENT header: …` | not base64, or not a valid x402 payload |
-| `unsupported rail: this endpoint does not accept exact on <network>` | you signed on a rail this server does not take |
+| `PAYMENT-SIGNATURE header is required` | first, unpaid attempt — normal |
+| `invalid PAYMENT-SIGNATURE header: …` / `PAYMENT-SIGNATURE must carry an x402 v2 PaymentPayload` | not base64, or not a valid x402 v2 payload |
+| `x402 v1 X-PAYMENT header is not accepted: …` | a v1 client; resend the payment in `PAYMENT-SIGNATURE` |
+| `unsupported rail: this endpoint does not accept exact on <network> for this amount` | you signed on a rail, or for an amount, this server does not take |
 | `payment rejected: <reason>` | the facilitator's `invalidReason` |
-| `settlement failed: <reason>` | verified but could not be broadcast |
+| the facilitator's `errorReason` (body also has `settlement`) | verified, the route answered, but settlement failed: you get this instead of the result |
 
-A facilitator outage returns `502 facilitator_unreachable` or `502 settlement_error` rather
-than a 402, so a retry loop cannot mistake an outage for a price.
+A facilitator outage during verification returns `502 facilitator_unreachable` rather than a
+402, so a retry loop cannot mistake an outage for a price.
